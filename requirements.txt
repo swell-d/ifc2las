@@ -1,0 +1,8 @@
+ifcopenshell
+laspy
+lazrs
+numpy
+pyproj
+
+# build only (for creating the exe):
+pyinstaller

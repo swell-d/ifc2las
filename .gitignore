@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# PyInstaller build output
+build/
+dist/
+
+# Generated point clouds
+*.laz
+
+# Test data (large; not part of the sources)
+test-data/
