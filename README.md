@@ -58,3 +58,13 @@ with `EXE(...)` + `COLLECT(...)`).
   (213 walls/slabs) → **163 M points ≈ 17 MB, ~50 s**.
 - For a quick preview, run with a larger step, e.g. `--step 50`.
 - Memory is bounded: points are streamed to the LAZ one element at a time.
+
+## License
+
+ifc2las is released under the **MIT License** (see `LICENSE`).
+
+The bundled `ifc2las.exe` includes third-party libraries that keep their own
+licenses — notably **IfcOpenShell** and the **Open CASCADE** kernel it embeds,
+both under the **LGPL**. Using them from MIT-licensed code is allowed; when you
+redistribute the executable, keep the notices and source availability described
+in [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
