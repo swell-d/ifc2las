@@ -5,7 +5,7 @@ ifc2las — standalone IFC -> point cloud (LAZ) converter.
 
 What it does:
   * finds every *.ifc next to the program (or in the paths given on argv);
-  * for each file, collects walls (IfcWall) and slabs (IfcSlab);
+  * for each file, collects walls (IfcWall), slabs (IfcSlab) and columns (IfcColumn);
   * takes the surface of their solids and uniformly samples every planar face
     with points on a 10 mm grid (door/window openings are excluded automatically);
   * colours points with the element colour from the IFC (grey if no style);
@@ -47,7 +47,7 @@ except Exception:                       # pragma: no cover
 DEFAULT_STEP_M = 0.010                  # 10 mm grid step (ifcopenshell geometry is in metres)
 LAS_SCALE = 0.001                       # LAS coordinate precision = 1 mm
 FALLBACK_RGB = (160, 160, 160)          # grey for elements without a style
-INCLUDE_TYPES = ("IfcWall", "IfcSlab")
+INCLUDE_TYPES = ("IfcWall", "IfcSlab", "IfcColumn")
 
 # Grouping coplanar triangles into planes
 NORMAL_DECIMALS = 3                     # rounding of normal components
@@ -324,9 +324,9 @@ def convert_ifc(path, step, local, log=print):
     include = []
     for t in INCLUDE_TYPES:
         include += f.by_type(t)
-    log(f"  walls/slabs: {len(include)}")
+    log(f"  elements: {len(include)}")
     if not include:
-        log("  skip: no walls or slabs")
+        log("  skip: no matching elements")
         return 0, 0
 
     out_path = os.path.splitext(path)[0] + ".laz"
@@ -407,7 +407,7 @@ def main(argv=None):
         pass
 
     parser = argparse.ArgumentParser(
-        description="IFC -> LAZ point cloud converter (walls and slabs, 10 mm grid).")
+        description="IFC -> LAZ point cloud converter (walls, slabs, columns; 10 mm grid).")
     parser.add_argument("paths", nargs="*",
                         help="IFC files or folders (default: the program's folder)")
     parser.add_argument("--step", type=float, default=DEFAULT_STEP_M * 1000.0,

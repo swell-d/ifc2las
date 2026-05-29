@@ -6,7 +6,7 @@ of any other application.
 ## What it does
 
 - Finds every `*.ifc` next to the program (or in the paths passed as arguments).
-- In each IFC, collects **walls** (`IfcWall`) and **slabs** (`IfcSlab`), and uniformly
+- In each IFC, collects **walls** (`IfcWall`), **slabs** (`IfcSlab`) and **columns** (`IfcColumn`), and uniformly
   samples the surface of their solids with points on a **10 mm** grid. Door/window
   openings are excluded automatically (no geometry there → no points).
 - Colours points with the **element colour** from the IFC (grey `160,160,160` if there
@@ -55,7 +55,7 @@ with `EXE(...)` + `COLLECT(...)`).
 
 - A 10 mm step produces a very dense cloud (tens to hundreds of millions of points),
   but LAZ compresses a regular grid extremely well. Example: `test-data/Krefeld.ifc`
-  (213 walls/slabs) → **163 M points ≈ 17 MB, ~50 s**.
+  (264 walls/slabs/columns) → **164 M points ≈ 18 MB, ~50 s**.
 - For a quick preview, run with a larger step, e.g. `--step 50`.
 - Memory is bounded: points are streamed to the LAZ one element at a time.
 
