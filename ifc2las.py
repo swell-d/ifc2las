@@ -269,9 +269,21 @@ def _geo_from_map_conversion(f, mc):
     return Geo(to_world, crs, (e, n, h), desc)
 
 
+def _schema_has(f, entity):
+    """True if the file's schema declares `entity` (IfcMapConversion is IFC4+)."""
+    try:
+        schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(f.schema)
+        schema.declaration_by_name(entity)
+        return True
+    except Exception:
+        return False
+
+
 def resolve_georef(f, local):
     """Precise georef only when IfcMapConversion exists; otherwise local metres."""
     if local:
+        return _local_geo()
+    if not _schema_has(f, "IfcMapConversion"):      # absent in IFC2X3 and earlier
         return _local_geo()
     try:
         mc = f.by_type("IfcMapConversion")
