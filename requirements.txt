@@ -3,6 +3,7 @@ laspy
 lazrs
 numpy
 pyproj
+pye57            # E57 export (--e57)
 
 # build only (for creating the exe):
 pyinstaller

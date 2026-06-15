@@ -4,12 +4,13 @@
 # Result: dist\ifc2las.exe
 #
 # collect_all pulls in native modules and data (proj.db for pyproj, the
-# OpenCASCADE engine for ifcopenshell, the lazrs backend for laspy).
+# OpenCASCADE engine for ifcopenshell, the lazrs backend for laspy, the
+# libe57 extension for pye57).
 
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = [], [], []
-for pkg in ("ifcopenshell", "laspy", "lazrs", "pyproj"):
+for pkg in ("ifcopenshell", "laspy", "lazrs", "pyproj", "pye57"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

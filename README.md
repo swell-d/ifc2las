@@ -1,6 +1,6 @@
 # ifc2las
 
-Standalone **IFC → point cloud (LAZ)** converter. Single executable, independent
+Standalone **IFC → point cloud (LAZ / E57)** converter. Single executable, independent
 of any other application.
 
 ## What it does
@@ -11,7 +11,7 @@ of any other application.
   openings are excluded automatically (no geometry there → no points).
 - Colours points with the **element colour** from the IFC (grey `160,160,160` if there
   is no style).
-- Writes a sibling `*.laz` (LAS 1.4, point format 7, XYZ + RGB).
+- Writes a sibling `*.laz` (LAS 1.4, point format 7, XYZ + RGB), or `*.e57` with `--e57`.
 
 ## Usage (the built `ifc2las.exe`)
 
@@ -21,9 +21,18 @@ of any other application.
   - `ifc2las.exe` — process every `.ifc` in the program's folder;
   - `ifc2las.exe file.ifc C:\models\` — specific files and/or folders;
   - `--step 5` — grid step in mm (default `10`);
-  - `--local` — disable georeferencing (write local metres).
+  - `--local` — disable georeferencing (write local metres);
+  - `--e57` — write `.e57` instead of `.laz`.
 
 An error in one file does not stop the others.
+
+### E57 output (`--e57`)
+
+Writes a sibling `*.e57` (XYZ + RGB). Positions are georeferenced exactly as for
+LAZ; the offset is carried in each scan's pose so single-precision E57
+coordinates keep millimetre accuracy. Two caveats vs. LAZ: the EPSG/WKT label is
+**not** embedded (a `pye57` limitation — only the positions are georeferenced),
+and E57 is uncompressed, so files are much larger than the equivalent LAZ.
 
 ## Georeferencing (CRS)
 
@@ -57,7 +66,8 @@ with `EXE(...)` + `COLLECT(...)`).
   but LAZ compresses a regular grid extremely well. Example: `test-data/Krefeld.ifc`
   (264 walls/slabs/columns) → **164 M points ≈ 18 MB, ~50 s**.
 - For a quick preview, run with a larger step, e.g. `--step 50`.
-- Memory is bounded: points are streamed to the LAZ one element at a time.
+- Memory is bounded: points are streamed to the LAZ one element at a time (for
+  E57 they are flushed in bounded scans).
 
 ## License
 

@@ -15,7 +15,10 @@ Georeferencing (CRS):
   * IfcMapConversion (+IfcProjectedCRS) -> precise E/N/H + EPSG embedded in LAZ;
   * otherwise, or with --local          -> local model metres, no CRS.
 
-Dependencies: ifcopenshell, laspy[lazrs], numpy, pyproj.
+Output format:
+  * LAZ by default; --e57 writes E57 instead (requires the pye57 package).
+
+Dependencies: ifcopenshell, laspy[lazrs], numpy, pyproj; pye57 for --e57.
 """
 
 from __future__ import annotations
@@ -39,6 +42,12 @@ try:
     _HAVE_PYPROJ = True
 except Exception:                       # pragma: no cover
     _HAVE_PYPROJ = False
+
+try:
+    import pye57
+    _HAVE_PYE57 = True
+except Exception:                       # pragma: no cover
+    _HAVE_PYE57 = False
 
 
 # --------------------------------------------------------------------------- #
@@ -295,36 +304,107 @@ def resolve_georef(f, local):
 
 
 # --------------------------------------------------------------------------- #
-# LAZ writing (streaming)
+# Point-cloud writers (streaming)
 # --------------------------------------------------------------------------- #
-def _open_writer(out_path, crs, offset):
-    header = laspy.LasHeader(version="1.4", point_format=7)
-    header.scales = [LAS_SCALE, LAS_SCALE, LAS_SCALE]
-    header.offsets = [float(o) for o in offset]
-    if crs is not None:
+class _LazWriter:
+    """Streaming LAZ writer (LAS 1.4, point format 7); one batch at a time."""
+
+    def __init__(self, out_path, crs, offset, _name):
+        header = laspy.LasHeader(version="1.4", point_format=7)
+        header.scales = [LAS_SCALE, LAS_SCALE, LAS_SCALE]
+        header.offsets = [float(o) for o in offset]
+        if crs is not None:
+            try:
+                header.add_crs(crs)
+            except Exception as ex:
+                print(f"    [warn] CRS not written to LAZ: {ex}")
+        self._w = laspy.open(out_path, mode="w", header=header,
+                             laz_backend=laspy.LazBackend.Lazrs)
+
+    def append(self, xyz, rgb):
+        rec = laspy.ScaleAwarePointRecord.zeros(len(xyz), header=self._w.header)
+        rec.x = xyz[:, 0]
+        rec.y = xyz[:, 1]
+        rec.z = xyz[:, 2]
+        rec.red = rgb[:, 0].astype(np.uint16) * 257
+        rec.green = rgb[:, 1].astype(np.uint16) * 257
+        rec.blue = rgb[:, 2].astype(np.uint16) * 257
+        self._w.write_points(rec)
+
+    def close(self):
+        self._w.close()
+
+
+class _E57Writer:
+    """Streaming E57 writer.
+
+    pye57 stores cartesian coordinates as single precision, so points are kept
+    relative to `offset` -- the offset goes into the scan pose translation
+    (double precision), preserving millimetre accuracy even at large map
+    coordinates (the same trick LAS uses with header offsets). Points are
+    buffered and flushed as bounded scans so memory stays in check on huge
+    clouds. A constant cartesianInvalidState (all valid) is added for reader
+    compatibility; being constant it costs no extra storage.
+    """
+
+    FLUSH_POINTS = 5_000_000
+
+    def __init__(self, out_path, crs, offset, name):
+        self._e = pye57.E57(out_path, mode="w")
+        self._offset = np.asarray(offset, dtype=np.float64)
+        self._name = name
+        self._xyz, self._rgb, self._n, self._scan = [], [], 0, 0
+        if crs is not None:
+            # pye57 pre-populates (and locks) root coordinateMetadata, so the
+            # EPSG/WKT label can't be embedded; positions stay georeferenced.
+            print("    [note] E57: positions georeferenced, EPSG label not embedded")
+
+    def append(self, xyz, rgb):
+        self._xyz.append(xyz)
+        self._rgb.append(rgb)
+        self._n += len(xyz)
+        if self._n >= self.FLUSH_POINTS:
+            self._flush()
+
+    def _flush(self):
+        if self._n == 0:
+            return
+        xyz = np.concatenate(self._xyz)
+        xyz -= self._offset                     # local coords -> float32-safe
+        rgb = np.concatenate(self._rgb)
+        n = len(xyz)
+        data = {
+            "cartesianX": xyz[:, 0],
+            "cartesianY": xyz[:, 1],
+            "cartesianZ": xyz[:, 2],
+            "colorRed": rgb[:, 0],
+            "colorGreen": rgb[:, 1],
+            "colorBlue": rgb[:, 2],
+            "cartesianInvalidState": np.zeros(n, dtype=np.int8),
+        }
+        self._e.write_scan_raw(data, name=f"{self._name} [{self._scan}]",
+                               translation=self._offset)
+        self._scan += 1
+        self._xyz, self._rgb, self._n = [], [], 0
+
+    def close(self):
         try:
-            header.add_crs(crs)
-        except Exception as ex:
-            print(f"    [warn] CRS not written to LAZ: {ex}")
-    return laspy.open(out_path, mode="w", header=header,
-                      laz_backend=laspy.LazBackend.Lazrs)
+            self._flush()
+        finally:
+            self._e.close()
 
 
-def _append(writer, xyz, rgb):
-    rec = laspy.ScaleAwarePointRecord.zeros(len(xyz), header=writer.header)
-    rec.x = xyz[:, 0]
-    rec.y = xyz[:, 1]
-    rec.z = xyz[:, 2]
-    rec.red = rgb[:, 0].astype(np.uint16) * 257
-    rec.green = rgb[:, 1].astype(np.uint16) * 257
-    rec.blue = rgb[:, 2].astype(np.uint16) * 257
-    writer.write_points(rec)
+def _open_writer(out_path, crs, offset, e57):
+    name = os.path.splitext(os.path.basename(out_path))[0]
+    if e57:
+        return _E57Writer(out_path, crs, offset, name)
+    return _LazWriter(out_path, crs, offset, name)
 
 
 # --------------------------------------------------------------------------- #
 # Convert a single file
 # --------------------------------------------------------------------------- #
-def convert_ifc(path, step, local, log=print):
+def convert_ifc(path, step, local, e57=False, log=print):
     f = ifcopenshell.open(path)
     geo = resolve_georef(f, local)
     log(f"  CRS: {geo.describe()}")
@@ -341,7 +421,7 @@ def convert_ifc(path, step, local, log=print):
         log("  skip: no matching elements")
         return 0, 0
 
-    out_path = os.path.splitext(path)[0] + ".laz"
+    out_path = os.path.splitext(path)[0] + (".e57" if e57 else ".laz")
     it = ifcopenshell.geom.iterator(settings, f, max(1, os.cpu_count() or 1), include=include)
 
     writer = None
@@ -361,8 +441,8 @@ def convert_ifc(path, step, local, log=print):
                 if writer is None:
                     if offset is None:
                         offset = np.floor(xyz.min(axis=0)).tolist()
-                    writer = _open_writer(out_path, geo.crs, offset)
-                _append(writer, xyz, rgb)
+                    writer = _open_writer(out_path, geo.crs, offset, e57)
+                writer.append(xyz, rgb)
                 total_pts += len(xyz)
             if not it.next():
                 break
@@ -419,14 +499,21 @@ def main(argv=None):
         pass
 
     parser = argparse.ArgumentParser(
-        description="IFC -> LAZ point cloud converter (walls, slabs, columns; 10 mm grid).")
+        description="IFC -> LAZ/E57 point cloud converter (walls, slabs, columns; 10 mm grid).")
     parser.add_argument("paths", nargs="*",
                         help="IFC files or folders (default: the program's folder)")
     parser.add_argument("--step", type=float, default=DEFAULT_STEP_M * 1000.0,
                         help="grid step in mm (default 10)")
     parser.add_argument("--local", action="store_true",
                         help="disable georeferencing (local metres)")
+    parser.add_argument("--e57", action="store_true",
+                        help="export E57 instead of LAZ (requires pye57)")
     args = parser.parse_args(argv)
+
+    if args.e57 and not _HAVE_PYE57:
+        print("E57 export requires the 'pye57' package (pip install pye57).")
+        _pause_if_frozen()
+        return
 
     step = max(1e-6, args.step / 1000.0)
     files = _gather_ifc(args.paths)
@@ -436,7 +523,8 @@ def main(argv=None):
         return
 
     print(f"IFC files: {len(files)} | step {args.step:g} mm | "
-          f"georef: {'off' if args.local else 'auto'}")
+          f"georef: {'off' if args.local else 'auto'} | "
+          f"format: {'E57' if args.e57 else 'LAZ'}")
 
     ok = fail = 0
     t_all = time.time()
@@ -444,7 +532,7 @@ def main(argv=None):
         print(f"\n[{os.path.basename(path)}]")
         t0 = time.time()
         try:
-            convert_ifc(path, step, args.local)
+            convert_ifc(path, step, args.local, args.e57)
             ok += 1
         except Exception:
             fail += 1
